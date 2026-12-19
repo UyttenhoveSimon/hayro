@@ -123,7 +123,29 @@ impl CharCode {
 
 /// A PDF font.
 #[derive(Clone, Debug)]
-pub struct Font<'a>(FontType<'a>);
+pub struct Font<'a>(FontType<'a>, DescriptorMetrics);
+
+/// `Ascent` and `Descent` of a font descriptor.
+#[derive(Clone, Copy, Debug, Default)]
+struct DescriptorMetrics {
+    ascent: Option<f32>,
+    descent: Option<f32>,
+}
+
+impl DescriptorMetrics {
+    fn read(dict: &Dict<'_>) -> Self {
+        let descriptor = dict.get::<Dict<'_>>(FONT_DESC).or_else(|| {
+            dict.get::<hayro_syntax::object::Array<'_>>(DESCENDANT_FONTS)?
+                .iter::<Dict<'_>>()
+                .next()?
+                .get::<Dict<'_>>(FONT_DESC)
+        });
+        Self {
+            ascent: descriptor.as_ref().and_then(|d| d.get::<f32>(ASCENT)),
+            descent: descriptor.as_ref().and_then(|d| d.get::<f32>(DESCENT)),
+        }
+    }
+}
 
 impl<'a> Font<'a> {
     /// Map a character code to a glyph.
@@ -147,7 +169,7 @@ impl<'a> Font<'a> {
             }
         };
 
-        FontGlyph::Outline(OutlineGlyph::new(font, glyph, char_code))
+        FontGlyph::Outline(OutlineGlyph::new(font, glyph, char_code, self.1))
     }
 
     /// Return the horizontal scale factor that fits a glyph to its expected width.
@@ -210,13 +232,16 @@ impl<'a> Font<'a> {
             _ => return None,
         };
 
-        Some(Self(f_type))
+        Some(Self(f_type, DescriptorMetrics::read(dict)))
     }
 
     fn new_standard(standard_font: StandardFont, loader: &ProgramLoader<'_>) -> Option<Self> {
         let font = Type1Font::new_standard(standard_font, loader)?;
 
-        Some(Self(FontType::Type1(Rc::new(font))))
+        Some(Self(
+            FontType::Type1(Rc::new(font)),
+            DescriptorMetrics::default(),
+        ))
     }
 }
 
@@ -316,6 +341,7 @@ pub struct OutlineGlyph {
     hidden: bool,
     font: OutlineFont,
     char_code: CharCode,
+    metrics: DescriptorMetrics,
 }
 
 impl OutlineGlyph {
@@ -352,7 +378,11 @@ impl OutlineGlyph {
 
     /// Return the name and style of the glyph's font.
     pub fn font_info(&self) -> FontInfo {
-        self.font.font_info()
+        FontInfo {
+            ascent: self.metrics.ascent,
+            descent: self.metrics.descent,
+            ..self.font.font_info()
+        }
     }
 
     /// Return the raw font bytes and metadata, if available.
@@ -375,13 +405,19 @@ impl OutlineGlyph {
         self.font.glyph_advance_width(self.char_code)
     }
 
-    fn new(font: OutlineFont, id: GlyphId, char_code: CharCode) -> Self {
+    fn new(
+        font: OutlineFont,
+        id: GlyphId,
+        char_code: CharCode,
+        metrics: DescriptorMetrics,
+    ) -> Self {
         Self {
             id,
             program: font.program(),
             hidden: id == GlyphId::NOTDEF && font.hides_notdef(),
             font,
             char_code,
+            metrics,
         }
     }
 }
