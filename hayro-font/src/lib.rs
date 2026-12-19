@@ -55,7 +55,7 @@ mod util;
 pub use hayro_cmap;
 pub use hayro_syntax;
 pub use kurbo;
-pub use outline::OutlineFontData;
+pub use outline::{FontInfo, OutlineFontData};
 pub use standard_font::StandardFont;
 pub use type3::{Type3Font, Type3Glyph};
 
@@ -348,6 +348,11 @@ impl OutlineGlyph {
     /// Returns the Unicode code point for this glyph, if available.
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
+    }
+
+    /// Return the name and style of the glyph's font.
+    pub fn font_info(&self) -> FontInfo {
+        self.font.font_info()
     }
 
     /// Return the raw font bytes and metadata, if available.

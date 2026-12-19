@@ -170,6 +170,7 @@ impl StandardFont {
 #[derive(Debug)]
 pub(crate) struct StandardKind {
     base_font: StandardFont,
+    postscript_name: Option<String>,
     pub(crate) program: FontProgram,
     encoding: Encoding,
     widths: Vec<Width>,
@@ -204,8 +205,13 @@ impl StandardKind {
 
         let program = loader.resolve(&FontQuery::Standard(base_font))?;
 
+        let postscript_name = dict
+            .get::<Name<'_>>(BASE_FONT)
+            .map(|n| strip_subset_prefix(n.as_str()).to_string());
+
         let mut kind = Self {
             base_font,
+            postscript_name,
             program,
             widths,
             missing_width,
@@ -290,6 +296,12 @@ impl StandardKind {
         let is_zapf_dingbats = matches!(self.base_font, StandardFont::ZapfDingBats);
         self.code_to_ps_name(code)
             .and_then(|name| glyph_name_to_unicode(name, is_zapf_dingbats))
+    }
+
+    pub(crate) fn postscript_name(&self) -> &str {
+        self.postscript_name
+            .as_deref()
+            .unwrap_or_else(|| self.base_font.postscript_name())
     }
 
     pub(crate) fn is_italic(&self) -> bool {
