@@ -319,6 +319,7 @@ impl StandardKind {
             is_italic: font.is_italic(),
             is_serif: font.is_serif(),
             is_monospace: font.is_monospace(),
+            ..FontInfo::default()
         }
     }
 

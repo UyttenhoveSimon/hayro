@@ -24,7 +24,7 @@ use hayro_syntax::object::Name;
 use hayro_syntax::object::dict::keys::SUBTYPE;
 use hayro_syntax::object::dict::keys::*;
 use hayro_syntax::object::dict::names::*;
-use hayro_syntax::object::{Dict, Stream};
+use hayro_syntax::object::{Array, Dict, Stream};
 use kurbo::{BezPath, Vec2};
 use outline::{OutlineFont, OutlineSource};
 use program::FontProgram;
@@ -101,7 +101,7 @@ impl<'a> FontCache<'a> {
 
 /// A PDF font.
 #[derive(Clone, Debug)]
-pub struct Font<'a>(FontType<'a>);
+pub struct Font<'a>(FontType<'a>, DescriptorMetrics);
 
 impl<'a> Font<'a> {
     /// Map a character code to a glyph.
@@ -116,7 +116,7 @@ impl<'a> Font<'a> {
     pub fn glyph(&self, glyph: GlyphId, char_code: CharCode) -> FontGlyph<'a> {
         match &self.0 {
             FontType::Outline(f) => {
-                FontGlyph::Outline(OutlineGlyph::new(f.clone(), glyph, char_code))
+                FontGlyph::Outline(OutlineGlyph::new(f.clone(), glyph, char_code, self.1))
             }
             FontType::Type3(t) => {
                 FontGlyph::Type3(Type3Glyph::new(t.clone(), glyph, char_code.value))
@@ -174,18 +174,24 @@ impl<'a> Font<'a> {
             TYPE0 => OutlineFont::Type0(Rc::new(Type0Font::new(dict, loader)?)),
             TYPE3 => {
                 let font = Type3Font::new(dict, loader.cmap_resolver)?;
-                return Some(Self(FontType::Type3(Rc::new(font))));
+                return Some(Self(
+                    FontType::Type3(Rc::new(font)),
+                    DescriptorMetrics::default(),
+                ));
             }
             _ => return None,
         };
 
-        Some(Self(FontType::Outline(font)))
+        Some(Self(FontType::Outline(font), DescriptorMetrics::read(dict)))
     }
 
     fn new_standard(standard_font: StandardFont, loader: &ProgramLoader<'_>) -> Option<Self> {
         let font = Type1Font::new_standard(standard_font, loader)?;
 
-        Some(Self(FontType::Outline(OutlineFont::Type1(Rc::new(font)))))
+        Some(Self(
+            FontType::Outline(OutlineFont::Type1(Rc::new(font))),
+            DescriptorMetrics::default(),
+        ))
     }
 }
 
@@ -206,6 +212,7 @@ pub struct OutlineGlyph {
     hidden: bool,
     font: OutlineFont,
     char_code: CharCode,
+    metrics: DescriptorMetrics,
 }
 
 impl OutlineGlyph {
@@ -242,7 +249,11 @@ impl OutlineGlyph {
 
     /// Return the name and style of the glyph's font.
     pub fn font_info(&self) -> FontInfo {
-        self.font.font_info()
+        FontInfo {
+            ascent: self.metrics.ascent,
+            descent: self.metrics.descent,
+            ..self.font.font_info()
+        }
     }
 
     /// Return the raw font bytes and metadata, if available.
@@ -265,13 +276,19 @@ impl OutlineGlyph {
         self.font.advance_width(self.char_code)
     }
 
-    fn new(font: OutlineFont, id: GlyphId, char_code: CharCode) -> Self {
+    fn new(
+        font: OutlineFont,
+        id: GlyphId,
+        char_code: CharCode,
+        metrics: DescriptorMetrics,
+    ) -> Self {
         Self {
             id,
             source: font.source(),
             hidden: id == GlyphId::NOTDEF && font.hides_notdef(),
             font,
             char_code,
+            metrics,
         }
     }
 }
@@ -441,6 +458,29 @@ fn read_to_unicode(dict: &Dict<'_>, cmap_resolver: &CMapResolverFn) -> Option<CM
 enum FontType<'a> {
     Outline(OutlineFont),
     Type3(Rc<Type3Font<'a>>),
+}
+
+/// `Ascent` and `Descent` of a font descriptor.
+#[derive(Clone, Copy, Debug, Default)]
+struct DescriptorMetrics {
+    ascent: Option<f32>,
+    descent: Option<f32>,
+}
+
+impl DescriptorMetrics {
+    fn read(dict: &Dict<'_>) -> Self {
+        let descriptor = dict.get::<Dict<'_>>(FONT_DESC).or_else(|| {
+            dict.get::<Array<'_>>(DESCENDANT_FONTS)?
+                .iter::<Dict<'_>>()
+                .next()?
+                .get::<Dict<'_>>(FONT_DESC)
+        });
+
+        Self {
+            ascent: descriptor.as_ref().and_then(|d| d.get::<f32>(ASCENT)),
+            descent: descriptor.as_ref().and_then(|d| d.get::<f32>(DESCENT)),
+        }
+    }
 }
 
 #[derive(Default)]

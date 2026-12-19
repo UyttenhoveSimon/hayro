@@ -28,7 +28,7 @@ pub struct OutlineFontData {
 }
 
 /// The name and style of a font, whether its program is embedded or not.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FontInfo {
     /// The PostScript name.
     pub postscript_name: Option<String>,
@@ -40,6 +40,10 @@ pub struct FontInfo {
     pub is_serif: bool,
     /// Whether the font is monospace.
     pub is_monospace: bool,
+    /// The `Ascent` of the font descriptor, in thousandths of the text size.
+    pub ascent: Option<f32>,
+    /// The `Descent` of the font descriptor, in thousandths of the text size.
+    pub descent: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -143,6 +147,7 @@ impl OutlineFont {
                 is_italic: t.is_italic(),
                 is_serif: t.is_serif(),
                 is_monospace: t.is_monospace(),
+                ..FontInfo::default()
             },
         }
     }

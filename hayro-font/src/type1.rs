@@ -153,6 +153,7 @@ impl EmbeddedKind {
             is_italic: flags.contains(FontFlags::ITALIC) || self.program.is_italic(),
             is_serif: flags.contains(FontFlags::SERIF),
             is_monospace: flags.contains(FontFlags::FIXED_PITCH) || self.program.is_monospace(),
+            ..FontInfo::default()
         }
     }
 
