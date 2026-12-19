@@ -4,13 +4,16 @@ use crate::program::FontProgram;
 use crate::standard_font::{StandardFont, StandardKind, select_standard_font};
 use crate::true_type::{Width, read_encoding, read_widths};
 use crate::{
-    Encoding, FallbackFontQuery, glyph_name_to_unicode, normalized_glyph_name, read_to_unicode,
+    Encoding, FallbackFontQuery, FontFlags, glyph_name_to_unicode, normalized_glyph_name,
+    read_to_unicode, strip_subset_prefix,
 };
 use crate::{FontLoader, ProgramLoader};
 use hayro_cmap::{BfString, CMap};
 use hayro_syntax::object::Stream;
-use hayro_syntax::object::dict::keys::{FONT_DESC, FONT_FILE, FONT_FILE3, WIDTHS};
-use hayro_syntax::object::{Array, Dict};
+use hayro_syntax::object::dict::keys::{
+    BASE_FONT, FLAGS, FONT_DESC, FONT_FILE, FONT_FILE3, FONT_WEIGHT, WIDTHS,
+};
+use hayro_syntax::object::{Array, Dict, Name};
 use rustc_hash::FxHashMap;
 
 #[derive(Debug)]
@@ -94,6 +97,45 @@ impl Type1Font {
         }
     }
 
+    pub(crate) fn postscript_name(&self) -> Option<&str> {
+        match &self.0 {
+            Kind::Standard(s) => Some(s.postscript_name()),
+            Kind::Embedded(e) => e.postscript_name.as_deref(),
+        }
+    }
+
+    pub(crate) fn weight(&self) -> Option<u32> {
+        match &self.0 {
+            Kind::Standard(s) => Some(if s.is_bold() { 700 } else { 400 }),
+            Kind::Embedded(e) => e
+                .program
+                .weight()
+                .or(e.font_weight)
+                .or_else(|| e.has_flag(FontFlags::FORCE_BOLD).then_some(700)),
+        }
+    }
+
+    pub(crate) fn is_italic(&self) -> bool {
+        match &self.0 {
+            Kind::Standard(s) => s.is_italic(),
+            Kind::Embedded(e) => e.has_flag(FontFlags::ITALIC) || e.program.is_italic(),
+        }
+    }
+
+    pub(crate) fn is_serif(&self) -> bool {
+        match &self.0 {
+            Kind::Standard(s) => s.is_serif(),
+            Kind::Embedded(e) => e.has_flag(FontFlags::SERIF),
+        }
+    }
+
+    pub(crate) fn is_monospace(&self) -> bool {
+        match &self.0 {
+            Kind::Standard(s) => s.is_monospace(),
+            Kind::Embedded(e) => e.has_flag(FontFlags::FIXED_PITCH) || e.program.is_monospace(),
+        }
+    }
+
     pub(crate) fn char_code_to_unicode(&self, char_code: u32) -> Option<BfString> {
         if let Some(to_unicode) = &self.1
             && let Some(c) = to_unicode.lookup_bf_string(char_code)
@@ -126,6 +168,9 @@ struct EmbeddedKind {
     missing_width: f32,
     encodings: FxHashMap<u8, String>,
     standard_font: Option<StandardFont>,
+    postscript_name: Option<String>,
+    font_flags: Option<FontFlags>,
+    font_weight: Option<u32>,
 }
 
 impl EmbeddedKind {
@@ -139,6 +184,11 @@ impl EmbeddedKind {
         let (encoding, encodings) = read_encoding(dict);
         let (widths, missing_width) = read_widths(dict, &descriptor)?;
         let standard_font = select_standard_font(dict, &descriptor).map(|(f, _)| f);
+        let postscript_name = dict
+            .get::<Name<'_>>(BASE_FONT)
+            .map(|n| strip_subset_prefix(n.as_str()).to_string());
+        let font_flags = descriptor.get::<u32>(FLAGS).and_then(FontFlags::from_bits);
+        let font_weight = descriptor.get::<u32>(FONT_WEIGHT);
 
         Some(Self {
             program,
@@ -147,7 +197,14 @@ impl EmbeddedKind {
             missing_width,
             encodings,
             standard_font,
+            postscript_name,
+            font_flags,
+            font_weight,
         })
+    }
+
+    fn has_flag(&self, flag: FontFlags) -> bool {
+        self.font_flags.as_ref().is_some_and(|f| f.contains(flag))
     }
 
     fn glyph_by_name(&self, name: &str) -> Option<GlyphId> {

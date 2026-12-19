@@ -16,8 +16,8 @@ mod type3;
 
 pub(crate) use hayro_font::{CharCode, Font, FontCache, FontGlyph, UNITS_PER_EM};
 pub use hayro_font::{
-    FallbackFontQuery, FontData, FontQuery, FontStretch, GlyphId, GlyphIdentifier, HintingCache,
-    OutlineFontData, OutlineGlyph, StandardFont,
+    FallbackFontQuery, FontData, FontInfo, FontQuery, FontStretch, GlyphId, GlyphIdentifier,
+    HintingCache, OutlineFontData, OutlineGlyph, StandardFont,
 };
 
 /// A glyph that can be drawn.
