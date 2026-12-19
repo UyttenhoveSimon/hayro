@@ -1,15 +1,14 @@
 use crate::GlyphId;
 use crate::glyph_name::{glyph_name_to_unicode, normalized_glyph_name};
-use crate::outline::OutlineSource;
+use crate::outline::{FontInfo, OutlineSource};
 use crate::program::FontProgram;
-use crate::read_to_unicode;
+use crate::query::FontFlags;
 use crate::simple::{CodeCache, SimpleEncoding, Widths, non_nul_to_unicode};
 use crate::standard_font::{StandardFont, StandardKind, select_standard_font};
-use crate::{FontLoader, ProgramLoader};
+use crate::{FontLoader, ProgramLoader, read_to_unicode, strip_subset_prefix};
 use hayro_cmap::{BfString, CMap};
-use hayro_syntax::object::Dict;
-use hayro_syntax::object::Stream;
-use hayro_syntax::object::dict::keys::{FONT_DESC, FONT_FILE, FONT_FILE3};
+use hayro_syntax::object::dict::keys::{BASE_FONT, FONT_DESC, FONT_FILE, FONT_FILE3, FONT_WEIGHT};
+use hayro_syntax::object::{Dict, Name, Stream};
 
 #[derive(Debug)]
 pub(crate) struct Type1Font {
@@ -76,6 +75,13 @@ impl Type1Font {
         }
     }
 
+    pub(crate) fn font_info(&self) -> FontInfo {
+        match &self.kind {
+            Kind::Standard(s) => s.font_info(),
+            Kind::Embedded(e) => e.font_info(),
+        }
+    }
+
     pub(crate) fn char_code_to_unicode(&self, char_code: u32) -> Option<BfString> {
         non_nul_to_unicode(self.to_unicode.as_ref(), char_code).or_else(|| {
             let code = char_code as u8;
@@ -100,6 +106,9 @@ struct EmbeddedKind {
     widths: Widths,
     standard_font: Option<StandardFont>,
     code_to_glyph: CodeCache<GlyphId>,
+    postscript_name: Option<String>,
+    font_flags: FontFlags,
+    font_weight: Option<u32>,
 }
 
 impl EmbeddedKind {
@@ -113,6 +122,11 @@ impl EmbeddedKind {
         let encoding = SimpleEncoding::new(dict);
         let widths = Widths::new(dict, &descriptor)?;
         let standard_font = select_standard_font(dict, &descriptor).map(|(f, _)| f);
+        let postscript_name = dict
+            .get::<Name<'_>>(BASE_FONT)
+            .map(|n| strip_subset_prefix(n.as_str()).to_string());
+        let font_flags = FontFlags::from_descriptor(&descriptor);
+        let font_weight = descriptor.get::<u32>(FONT_WEIGHT);
 
         Some(Self {
             program,
@@ -120,7 +134,26 @@ impl EmbeddedKind {
             widths,
             standard_font,
             code_to_glyph: CodeCache::new(),
+            postscript_name,
+            font_flags,
+            font_weight,
         })
+    }
+
+    fn font_info(&self) -> FontInfo {
+        let flags = self.font_flags;
+
+        FontInfo {
+            postscript_name: self.postscript_name.clone(),
+            weight: self
+                .program
+                .weight()
+                .or(self.font_weight)
+                .or_else(|| flags.contains(FontFlags::FORCE_BOLD).then_some(700)),
+            is_italic: flags.contains(FontFlags::ITALIC) || self.program.is_italic(),
+            is_serif: flags.contains(FontFlags::SERIF),
+            is_monospace: flags.contains(FontFlags::FIXED_PITCH) || self.program.is_monospace(),
+        }
     }
 
     fn glyph_by_name(&self, name: &str) -> Option<GlyphId> {

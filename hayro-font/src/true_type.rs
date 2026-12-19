@@ -2,7 +2,7 @@ use crate::FontLoader;
 use crate::GlyphId;
 use crate::generated::mac_roman;
 use crate::glyph_name::{glyph_name_to_char, glyph_name_to_unicode, unicode_from_name};
-use crate::outline::{OutlineFontData, OutlineSource};
+use crate::outline::{FontInfo, OutlineFontData, OutlineSource};
 use crate::program::{CmapPlatform, CmapSubtable, FontProgram, ProgramKind};
 use crate::query::FontFlags;
 use crate::simple::{CodeCache, Encoding, SimpleEncoding, Widths};
@@ -56,17 +56,24 @@ impl TrueTypeFont {
         let Kind::Embedded(e) = &self.kind else {
             return None;
         };
-        let flags = e.font_flags;
+        let info = e.font_info();
 
         Some(OutlineFontData {
             data: e.program.data().clone(),
             cache_key,
-            postscript_name: e.postscript_name.clone(),
-            weight: e.program.weight(),
-            is_italic: flags.contains(FontFlags::ITALIC) || e.program.is_italic(),
-            is_serif: flags.contains(FontFlags::SERIF),
-            is_monospace: flags.contains(FontFlags::FIXED_PITCH) || e.program.is_monospace(),
+            postscript_name: info.postscript_name,
+            weight: info.weight,
+            is_italic: info.is_italic,
+            is_serif: info.is_serif,
+            is_monospace: info.is_monospace,
         })
+    }
+
+    pub(crate) fn font_info(&self) -> FontInfo {
+        match &self.kind {
+            Kind::Embedded(e) => e.font_info(),
+            Kind::Standard(s) => s.font_info(),
+        }
     }
 
     pub(crate) fn map_code(&self, code: u8) -> GlyphId {
@@ -141,6 +148,18 @@ impl EmbeddedKind {
             postscript_name,
             is_zapf_dingbats,
         })
+    }
+
+    fn font_info(&self) -> FontInfo {
+        let flags = self.font_flags;
+
+        FontInfo {
+            postscript_name: self.postscript_name.clone(),
+            weight: self.program.weight(),
+            is_italic: flags.contains(FontFlags::ITALIC) || self.program.is_italic(),
+            is_serif: flags.contains(FontFlags::SERIF),
+            is_monospace: flags.contains(FontFlags::FIXED_PITCH) || self.program.is_monospace(),
+        }
     }
 
     fn is_non_symbolic(&self) -> bool {

@@ -4,7 +4,7 @@ use crate::generated::{find_by_name, metrics, standard, symbol, zapf_dings};
 use crate::glyph_name::{
     glyph_name_base, glyph_name_to_char, glyph_name_to_unicode, normalized_glyph_name,
 };
-use crate::outline::OutlineSource;
+use crate::outline::{FontInfo, OutlineSource};
 use crate::program::FontProgram;
 use crate::simple::{CodeCache, SimpleEncoding, Widths};
 use crate::{FallbackFontQuery, FontQuery, stretch_factor, strip_subset_prefix};
@@ -152,6 +152,44 @@ impl StandardFont {
         Self::Symbol,
     ];
 
+    fn is_bold(&self) -> bool {
+        matches!(
+            self,
+            Self::HelveticaBold
+                | Self::HelveticaBoldOblique
+                | Self::CourierBold
+                | Self::CourierBoldOblique
+                | Self::TimesBold
+                | Self::TimesBoldItalic
+        )
+    }
+
+    fn is_italic(&self) -> bool {
+        matches!(
+            self,
+            Self::HelveticaOblique
+                | Self::HelveticaBoldOblique
+                | Self::CourierOblique
+                | Self::CourierBoldOblique
+                | Self::TimesItalic
+                | Self::TimesBoldItalic
+        )
+    }
+
+    fn is_serif(&self) -> bool {
+        matches!(
+            self,
+            Self::TimesRoman | Self::TimesBold | Self::TimesItalic | Self::TimesBoldItalic
+        )
+    }
+
+    fn is_monospace(&self) -> bool {
+        matches!(
+            self,
+            Self::Courier | Self::CourierBold | Self::CourierOblique | Self::CourierBoldOblique
+        )
+    }
+
     fn code_to_name(&self, code: u8) -> Option<&'static str> {
         match self {
             Self::Symbol => symbol::get(code),
@@ -164,6 +202,7 @@ impl StandardFont {
 #[derive(Debug)]
 pub(crate) struct StandardKind {
     base_font: StandardFont,
+    postscript_name: Option<String>,
     program: Option<FontProgram>,
     encoding: SimpleEncoding,
     widths: Widths,
@@ -211,8 +250,13 @@ impl StandardKind {
 
         let program = loader.resolve(&FontQuery::Standard(base_font));
 
+        let postscript_name = dict
+            .get::<Name<'_>>(BASE_FONT)
+            .map(|n| strip_subset_prefix(n.as_str()).to_string());
+
         Some(Self {
             base_font,
+            postscript_name,
             program,
             widths,
             code_to_glyph: CodeCache::new(),
@@ -260,6 +304,22 @@ impl StandardKind {
         let is_zapf_dingbats = matches!(self.base_font, StandardFont::ZapfDingBats);
         self.code_to_ps_name(code)
             .and_then(|name| glyph_name_to_unicode(name, is_zapf_dingbats))
+    }
+
+    pub(crate) fn font_info(&self) -> FontInfo {
+        let font = self.base_font;
+
+        FontInfo {
+            postscript_name: Some(
+                self.postscript_name
+                    .clone()
+                    .unwrap_or_else(|| font.postscript_name().to_string()),
+            ),
+            weight: Some(if font.is_bold() { 700 } else { 400 }),
+            is_italic: font.is_italic(),
+            is_serif: font.is_serif(),
+            is_monospace: font.is_monospace(),
+        }
     }
 
     fn standard_width(&self, code: u8) -> Option<f32> {

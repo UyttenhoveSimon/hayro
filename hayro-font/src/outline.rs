@@ -27,6 +27,21 @@ pub struct OutlineFontData {
     pub is_monospace: bool,
 }
 
+/// The name and style of a font, whether its program is embedded or not.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FontInfo {
+    /// The PostScript name.
+    pub postscript_name: Option<String>,
+    /// The font weight.
+    pub weight: Option<u32>,
+    /// Whether the font is italic.
+    pub is_italic: bool,
+    /// Whether the font is serif.
+    pub is_serif: bool,
+    /// Whether the font is monospace.
+    pub is_monospace: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum OutlineSource {
     Program(FontProgram),
@@ -115,6 +130,20 @@ impl OutlineFont {
             Self::Type1(t) => t.char_code_to_unicode(char_code.value),
             Self::TrueType(t) => t.char_code_to_unicode(char_code.value),
             Self::Type0(t) => t.char_code_to_unicode(char_code),
+        }
+    }
+
+    pub(crate) fn font_info(&self) -> FontInfo {
+        match self {
+            Self::Type1(t) => t.font_info(),
+            Self::TrueType(t) => t.font_info(),
+            Self::Type0(t) => FontInfo {
+                postscript_name: t.postscript_name().map(|s| s.to_string()),
+                weight: t.weight(),
+                is_italic: t.is_italic(),
+                is_serif: t.is_serif(),
+                is_monospace: t.is_monospace(),
+            },
         }
     }
 
